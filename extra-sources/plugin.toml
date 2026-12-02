@@ -1,8 +1,74 @@
 [plugin]
 slug        = "extra-sources"
 name        = "extra sources"
-description = "soundcloud, bandcamp and mixcloud as sources: search them, queue them, mix them in with youtube music."
-version     = "1.0.0"
+description = "soundcloud, bandcamp, mixcloud, your subsonic or navidrome server, and spotify, next to youtube music in the same queue."
+version     = "2.0.0"
 api         = 1
 entry       = "plugin:ExtraSources"
-uses        = ["network"]
+uses        = ["network", "playback"]
+
+# your own server. the gear in the source panel fills these in and tests them
+[[setting]]
+key     = "subsonic_url"
+label   = "server address"
+kind    = "str"
+default = ""
+section = "your server"
+tooltip = "your subsonic or navidrome server, like https://music.example.com"
+
+[[setting]]
+key     = "subsonic_user"
+label   = "user"
+kind    = "str"
+default = ""
+section = "your server"
+
+[[setting]]
+key     = "subsonic_pass"
+label   = "password"
+kind    = "str"
+default = ""
+secret  = true
+section = "your server"
+
+[[setting]]
+key      = "subsonic_auth_style"
+label    = "sign-in style"
+kind     = "choice"
+choices  = [["salt", "token (most servers)"], ["plain", "plain password (https only)"]]
+default  = "salt"
+advanced = true
+section  = "your server"
+
+# spotify
+[[setting]]
+key     = "spotify_bitrate"
+label   = "bitrate"
+kind    = "choice"
+choices = [[96, "96 kbps"], [160, "160 kbps"], [320, "320 kbps"]]
+default = 320
+section = "spotify"
+tooltip = "takes effect the next time librespot starts."
+
+[[setting]]
+key     = "spotify_connect"
+label   = "show tide as a spotify connect device"
+kind    = "bool"
+default = true
+section = "spotify"
+tooltip = "off: librespot stays local and other spotify apps can't see tide."
+
+[[setting]]
+key      = "spotify_device"
+label    = "librespot sink"
+kind     = "str"
+default  = ""
+advanced = true
+section  = "spotify"
+tooltip  = "pulse or pipewire sink name for librespot. empty is the default sink."
+
+[[setting]]
+key     = "spotify_sign_out"
+label   = "sign out of spotify"
+kind    = "action"
+section = "spotify"

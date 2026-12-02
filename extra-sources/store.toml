@@ -1,14 +1,20 @@
 # what the store says about extra sources. tools/publish.py reads this;
 # none of it goes in the zip. pictures live in store/ next to it.
 
-blurb    = "search soundcloud, bandcamp and mixcloud from tide. no sign-in."
+blurb    = "soundcloud, bandcamp, mixcloud, your own subsonic or navidrome server, and spotify, next to youtube music."
 about    = """
-three more places to find music, next to youtube music. search them on their own or all at once (federated search in the source panel), and their songs go in the same queue as everything else.
+more places to find music, next to youtube music. search them on their own or all at once (federated search in the source panel), and their songs go in the same queue as everything else.
 
-no accounts: it's the public catalogue of each. soundcloud and bandcamp come switched on, mixcloud's dj mixes and radio shows are a switch away in the source panel.
+soundcloud, bandcamp and mixcloud need no account: it's the public catalogue of each. soundcloud and bandcamp come switched on, mixcloud's dj mixes and radio shows are a switch away.
+
+your own server: switch subsonic on in the source panel, give it the address and your login, and your library is in tide. works with navidrome, subsonic, airsonic and the like.
+
+spotify: sign in from the source panel for search and your library. playback has been silent since spotify's february 2026 change broke librespot. if librespot fixes it, it plays again. playing needs premium and the librespot program.
+
+had subsonic or spotify set up in tide 3? they live here now, and your server and sign-in carry over.
 """
 category = "sources"
-min_tide = "3.0.0"
+min_tide = "4.0.0"
 added    = "2026-10-22"
 listed   = true
 vendor   = []

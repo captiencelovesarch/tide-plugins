@@ -246,6 +246,7 @@ use `adopt` for every parentless qt object you make. without it, a lambda connec
 | `speed_supported()` | false on sources that can't change speed |
 | `volume()`, `set_volume(percent)` | through tide's own volume, so the bar and the saved volume agree |
 | `duck(fraction)`, `unduck()` | drop the music to a fraction of its volume for a moment without touching the saved volume (while someone talks) |
+| `add_backend(backend)`, `remove_backend(backend)` | tide 4. a player of your own (a `PlaybackBackend` from `tide.plugin_api`) for songs your source hands out as `StreamRef(backend=<its slug>)`. extra sources' librespot is one. tide takes it away when you stop |
 
 #### ctx.queue
 
@@ -364,8 +365,18 @@ a music source of your own: search, the library, playback. it sits in tide's sou
 |---|---|
 | `register(source, on=True)` | add a `MusicSource` (from `tide.plugin_api`). `on`: whether it starts switched on when tide has never seen it; after that the user's switch is kept. if it was the active source last time, it is again |
 | `is_on(slug)` | is that source switched on? |
+| `switched` | tide 4. signal(slug, on): a source was switched on or off |
+| `auth_expired(slug)` | tide 4. your source lost its sign-in: tide says so and offers to sign in again. any thread |
+| `account_changed(slug)` | tide 4. who is signed in to your source changed. any thread |
 
-a source with a `configure(parent)` method gets the gear in the source panel (local files' folder picker). tide takes your sources away when you stop.
+a source can bring a few things of its own:
+
+- `configure(parent)`: the gear in the source panel opens it (local files' folder picker, extra sources' server form)
+- `before_enable(parent)`: tide 4. asked before the source is switched on. open a dialog if you need something first, return `False` to leave it off
+- `supports_in_app_auth = True` and `begin_auth(parent)`: the gear dialog's sign in button, and the "sign in again" after `auth_expired`
+- `probe()`: a blocking check (a server's ping, an account's profile) the source panel runs off the gui thread while the source is on, so `status_text()` can stay quick
+
+tide takes your sources away when you stop.
 
 #### ctx.speech
 
@@ -399,6 +410,11 @@ the one tide module you may import. everything else under `tide.*` can change in
 | `MusicSource`, `Track`, `StreamRef`, `NotSupportedError`, the `*Entry` / `*Detail` / `Shelf` types | for a source of your own (`ctx.sources`). `resolve_stream` hands back a `StreamRef(backend="mpv", payload=url_or_path)` |
 | `stream_cache_get(source, key)`, `stream_cache_put(source, key, url, ttl_seconds)`, `STREAM_NEVER_EXPIRES` | resolved urls kept across launches |
 | `store_art(key, data)` | a cover you read from a file, kept in tide's art cache. returns the url to put in `Track.thumbnail` |
+| `art_name(source, rest)`, `add_art_resolver(source, resolve)` | tide 4. a cover behind a sign-in goes by a name, never its real url. `resolve(rest)` gives the url to download, on the gui thread, no network |
+| `stream_cache_clear(source)` | tide 4. forget your cached urls (a sign-out, a new server) |
+| `lrclib_lyrics(title=, artist=, album=, duration_seconds=)` | tide 4. lyrics from lrclib, for `get_lyrics_for_track`. blocking |
+| `keep_thread(thread, worker)` | tide 4. hold a `QThread` and its worker until it's done, so a dialog can close while it runs |
+| `PlaybackBackend`, `PlayState`, `claim_audio_process(pid)`, `release_audio_process(pid)` | tide 4. for a player of your own (`ctx.playback.add_backend`). a player that runs a child process names it, so the visualizer hears it |
 | `Word`, `WordLine`, `shift_line`, `split_words` | for an aligner (`ctx.lyrics.add_aligner`) |
 | `TrackInfo.artist_link`, `TrackInfo.album_link` | the first artist's and the album's pages, or `""` |
 
