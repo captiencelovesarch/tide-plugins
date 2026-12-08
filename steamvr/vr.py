@@ -34,7 +34,10 @@ from PySide6.QtCore import QObject, QThread, Signal
 
 from . import geometry as geo
 from . import ring as ringmod
-from . import seethrough, visual
+from . import seethrough, under, visual
+from . import world as worldmod
+from . import seecrop
+from .share import Share
 
 log = logging.getLogger("tide.plugin.steamvr")
 
@@ -48,8 +51,10 @@ CLOSE_S = 0.22
 WATCH_POP_S = 0.3
 SEE_THROUGH_HZ = 45        # redraws of the windows over your controllers, at most
 IDLE_HZ = 30               # nothing of ours in view: only watching for the wrist turn
-PANEL_PX = (1000, 640)
-PANEL_WIDTH_M = {"small": 0.34, "medium": 0.42, "large": 0.50}
+IN_FRAME = 0.15             # in a world, a tick starts this far into the headset's frame
+PANEL_PX = (1280, 800)
+PANEL_RADIUS = 38          # its corners, on modern
+PANEL_WIDTH_M = {"small": 0.42, "medium": 0.52, "large": 0.62}
 WATCH_PX = 256
 WATCH_WIDTH_M = 0.045
 WATCH_SWELL = 0.35         # how much bigger the watch grows as look-to-open fills
@@ -80,6 +85,8 @@ class VrBridge(QObject):
     status = Signal(str)
     panel_mouse = Signal(str, float, float)   # move / down / up / leave, x, y
     panel_opened = Signal(str)                # how
+    under = Signal(bool)                      # you're going under, or coming up
+    say = Signal(str)                         # something to tell you on the panel
     panel_closed = Signal(str)                # why
     watch_visible = Signal(bool)
     lens = Signal(object)                     # each eye's outline, for the ring
@@ -100,6 +107,7 @@ class _Gl:
         if not self.ctx.create() or not self.ctx.makeCurrent(surface):
             raise RuntimeError("couldn't get an opengl context")
         self.textures: list = []
+        self.share = Share()
 
     def upload(self, img, tex=None):
         from PySide6.QtGui import QImage
@@ -144,7 +152,8 @@ class _Overlay:
                  px: tuple[int, int], *, interactive: bool = False) -> None:
         import openvr
         self.ov, self.gl = ov, gl
-        self.h = ov.createOverlay(key, name)
+        self.key = key
+        self.h = gl.share.take(ov, key, key, name)       # never another's: it has flags of its own
         ov.setOverlayWidthInMeters(self.h, width_m)
         # what steamvr has now: width and alpha are set every tick, and each
         # call is a round trip to the compositor, so unchanged ones are skipped
@@ -211,6 +220,8 @@ class _Overlay:
         if on == self.visible:
             return
         self.visible = on
+        if on:
+            self.gl.share.shown(self.h)
         (self.ov.showOverlay if on else self.ov.hideOverlay)(self.h)
 
     def events(self):
@@ -223,11 +234,9 @@ class _Overlay:
                 return
             yield ev.eventType, ev
 
-    def destroy(self) -> None:
-        try:
-            self.ov.destroyOverlay(self.h)
-        except Exception:  # noqa: BLE001 - steamvr may already be gone
-            pass
+    def put_aside(self) -> None:
+        """not needed for now. it's never destroyed (share.py)."""
+        self.gl.share.put(self.ov, self.key, self.h)
 
 
 class _Lost(Exception):
@@ -253,6 +262,13 @@ class VrThread(QThread):
         self.pulse_peak = 0.0
         self.beat = 0.0           # this frame's pulse: the peak since the last one
         self.playing = False
+        self.world: worldmod.World | None = None
+        self.under_panel = False              # the panel is open because you went under
+        self.under_shown = False              # it's had its chance this time
+        self.under_on = False                 # what the menu was last told
+        self.under_key = ""
+        self.volume = 100.0                   # tide's
+        self.under_colors = None              # the cover's, kept for the next session
         self.vis: dict[str, _Overlay] = {}        # the visualizer's overlays (visual.LAYERS)
         self.vis_width: dict[str, float] = {}     # each layer's width as drawn
         # kept across reconnects: they're drawn once (per song, per theme)
@@ -348,14 +364,15 @@ class VrThread(QThread):
             self.system = openvr.init(openvr.VRApplication_Overlay)
         except openvr.OpenVRError as exc:
             raise _Lost(f"couldn't connect: {exc}") from None
-        overlays: list[_Overlay] = []
         cpu0, wall0 = time.thread_time(), time.monotonic()
         try:
             if self._gl is None:
                 self._gl = _Gl(self.surface)
             self.ov = openvr.VROverlay()
+            path = self.settings.get("log_path")
+            self._gl.share.start(Path(path).with_name("overlays.json") if path else None)
             try:
-                self._make_overlays(overlays)
+                self._make_overlays()
             except openvr.OpenVRError as exc:
                 # vrserver is up but the compositor isn't yet, or steamvr
                 # restarted itself mid-startup: the handle we just made is
@@ -372,8 +389,19 @@ class VrThread(QThread):
                 # what this thread cost, to check performance reports against
                 self._note(f"vr thread used {100 * (time.thread_time() - cpu0) / wall:.1f}% "
                            "of a cpu core")
-            for o in overlays + list(self.vis.values()):
-                o.destroy()
+            if self.world is not None:
+                if wall > 30 and self.world.cost_ms:
+                    self._note(f"drawing the world took {self.world.cost_ms:.2f} ms a frame")
+                self.world.destroy()
+                self.world = None
+                self._under_off()
+            # out of sight. steamvr takes them away when we go (share.py)
+            for o in [getattr(self, n, None) for n in ("panel", "watch", "back", "glow", "toast")] + list(self.vis.values()):
+                try:
+                    if o is not None:
+                        o.show(False)
+                except Exception:  # noqa: BLE001 - steamvr may already be gone
+                    break
             self.vis, self.vis_width = {}, {}
             if self._gl is not None:
                 self._gl.release()
@@ -383,43 +411,42 @@ class VrThread(QThread):
                 self.bridge.panel_closed.emit("steamvr")
             self.bridge.watch_visible.emit(False)
 
-    def _make_overlays(self, made: list) -> None:
-        """the panel, watch, back, glow and toast. each goes into ``made``
-        as soon as it exists, so a failure part way still destroys them."""
+    def _make_overlays(self) -> None:
+        """the panel, watch, back, glow and toast."""
         self.panel = _Overlay(self.ov, self._gl, "tide.vr.panel", "tide", self._panel_width(),
                               PANEL_PX, interactive=True)
-        made.append(self.panel)
         self.watch = _Overlay(self.ov, self._gl, "tide.vr.watch", "tide watch", WATCH_WIDTH_M,
                               (WATCH_PX, WATCH_PX))
-        made.append(self.watch)
         # the panel's back (you walked round it) and its glow, under it
         self.back = _Overlay(self.ov, self._gl, "tide.vr.back", "tide back",
                              self._panel_width(), PANEL_PX)
-        made.append(self.back)
         self.glow = _Overlay(self.ov, self._gl, "tide.vr.glow", "tide glow",
                              self._panel_width() * self.glow_ratio, PANEL_PX)
-        made.append(self.glow)
         # the now playing toast: never a laser target, so it can't take
         # the controllers from a game
         self.toast = _Overlay(self.ov, self._gl, "tide.vr.toast", "tide now playing",
                               TOAST_WIDTH_M, TOAST_PX)
-        made.append(self.toast)
-        self.ov.setOverlaySortOrder(self.toast.h, 2)
-        self.ov.setOverlaySortOrder(self.watch.h, 1)        # over its glow
-        self.ov.setOverlaySortOrder(self.glow.h, 0)
-        self.ov.setOverlaySortOrder(self.panel.h, 1)
-        self.ov.setOverlaySortOrder(self.back.h, 1)
+        # in front of everything in a world, which has up to 60, and your hands
+        # in it are at 64 (world.py)
+        self.ov.setOverlaySortOrder(self.toast.h, 63)
+        self.ov.setOverlaySortOrder(self.watch.h, 62)        # over its glow
+        self.ov.setOverlaySortOrder(self.glow.h, 61)
+        self.ov.setOverlaySortOrder(self.panel.h, 62)
+        self.ov.setOverlaySortOrder(self.back.h, 62)
 
     def _input(self) -> None:
-        """haptics. no buttons: an overlay never gets them while a game
-        has focus."""
+        """haptics, how closed each hand is, and the face buttons. steamvr
+        doesn't pass an overlay the buttons while a game has focus (tried in
+        2026-10, with its developer setting on too). they're bound anyway:
+        where they do arrive they count as a squeeze."""
         import openvr
         self.input = None
         try:
             inp = openvr.VRInput()
             inp.setActionManifestPath(str(HERE / "actions.json"))
             self.act = {name: inp.getActionHandle(f"/actions/tide/in/{name}")
-                        for name in ("hand_left", "hand_right")}
+                        for name in ("hand_left", "hand_right", "a_left", "b_left", "a_right",
+                                     "b_right")}
             self.haptic = inp.getActionHandle("/actions/tide/out/haptic")
             self.sources = {s: inp.getInputSourceHandle(f"/user/hand/{s}") for s in SIDES}
             self.sets = (openvr.VRActiveActionSet_t * 1)()
@@ -465,6 +492,7 @@ class VrThread(QThread):
         except openvr.OpenVRError:
             hz = 0.0
         hz = hz if hz > 10 else 90.0
+        self.hz = hz
         self.poses = (openvr.TrackedDevicePose_t * openvr.k_unMaxTrackedDeviceCount)()
         self.panel_open = False
         self.panel_pose = None
@@ -510,6 +538,7 @@ class VrThread(QThread):
             frames["back"] = self.back_img
         if self.glow_img is not None:
             frames["glow"] = self.glow_img
+        self._under_settings()
         next_t = time.perf_counter()
         while not self._stop:
             now = time.perf_counter()
@@ -531,6 +560,7 @@ class VrThread(QThread):
             self._guard("closing", self._closing_tick, now)
             self._guard("visualizer", self._vis_tick, now)
             self._guard("toast", self._toast_tick, now)
+            self._guard("world", self._under_tick, now)
             for name, ov in (("watch", self.watch), ("back", self.back), ("glow", self.glow),
                              ("toast", self.toast)):
                 img = frames.pop(name, None)
@@ -542,12 +572,31 @@ class VrThread(QThread):
             img = self._panel_image(now, fresh is not None)
             if img is not None:
                 self._upload(self.panel, img)
-            next_t += 1.0 / (hz if self._busy() else min(hz, IDLE_HZ))
+            busy = self._busy()
+            next_t += 1.0 / (hz if busy else min(hz, IDLE_HZ))
+            if busy and self.world is not None and self.world.active:
+                next_t -= self._off_beat(now, hz)
             delay = next_t - time.perf_counter()
             if delay > 0:
                 time.sleep(delay)
             else:
                 next_t = time.perf_counter()
+
+    def _off_beat(self, now: float, hz: float) -> float:
+        """how much sooner the next tick should be, to come at the same moment
+        of the headset's frame each time. Our clock and its don't quite agree,
+        and each time one had gone past the other a picture was shown twice or
+        not at all."""
+        try:
+            ok, since, _n = self.system.getTimeSinceLastVsync()
+        except Exception:  # noqa: BLE001 - an old steamvr, or none of it yet
+            return 0.0
+        frame = 1.0 / hz
+        since -= time.perf_counter() - now       # when this tick began
+        if not ok or not -frame < since < 2.0 * frame:
+            return 0.0
+        late = (since - IN_FRAME * frame + frame / 2) % frame - frame / 2
+        return max(-0.0003, min(0.0003, late * 0.1))
 
     def _busy(self) -> bool:
         """something of ours is in view and moves with you or the music:
@@ -555,7 +604,8 @@ class VrThread(QThread):
         still catches the wrist turn (the watch waits WATCH_SHOW_S anyway)
         for a third to a fifth of the ticks."""
         return (self.panel_open or self.closing_at is not None or self.watch_shown.on
-                or self.toast_at is not None or any(o.visible for o in self.vis.values()))
+                or self.toast_at is not None or any(o.visible for o in self.vis.values())
+                or (self.world is not None and self.world.active))
 
     def _upload(self, ov: _Overlay, img) -> None:
         if ov.upload(img) > STALL_S:
@@ -580,8 +630,13 @@ class VrThread(QThread):
         self.drawn_at = now
         if not caps and cur is None:
             return self.panel_base
-        return seethrough.compose(self.panel_base, caps, cur, self.see_width,
-                                  self.settings.get("cursor", "#ffffff"))
+        return seecrop.compose(self.panel_base, caps, cur, self.see_width,
+                               self.settings.get("cursor", "#ffffff"))
+
+    def _once(self, text: str) -> None:
+        if text not in self._errors_seen:
+            self._errors_seen.add(text)
+            self._note(text)
 
     def _guard(self, where: str, fn, *args) -> None:
         """one tick of one part. an error there is noted once and skipped;
@@ -639,7 +694,7 @@ class VrThread(QThread):
                 self._close(cmd[1])
             elif kind == "keyboard":
                 if self.panel_open:
-                    self._keyboard(cmd[1])
+                    self._keyboard(*cmd[1:])
             elif kind == "pulse":
                 # several can land between two vr frames: keep the highest,
                 # like tide's backdrop does, or a beat in the middle is lost
@@ -647,12 +702,26 @@ class VrThread(QThread):
                 self.pulse_peak = max(self.pulse_peak, self.pulse)
             elif kind == "playing":
                 self.playing = bool(cmd[1])
+            elif kind == "under":
+                if self.world is not None:
+                    self.world.toggle()
+                    self._note("the menu's button, going " + ("in" if self.world.pull.to >= 0.5 else
+                               f"in once {self.world.wants} is ready" if self.world.then_in else "out"))
+            elif kind == "volume":
+                self.volume = float(cmd[1])
+                if self.world is not None:
+                    self.world.whoosh.volume = self.volume
+            elif kind == "under_colors":
+                self.under_colors = cmd[1]
+                if self.world is not None:
+                    self.world.colours(*cmd[1])
             elif kind == "vis_frames":
                 self._vis_setup(cmd[1], cmd[2])
             elif kind == "settings":
                 old_mode, old_hand = self._vis_mode(), self.settings.get("watch_hand")
                 self.settings.update(cmd[1])
                 self._vis_settings(old_mode, old_hand)
+                self._under_settings()
                 self.panel.width(self._panel_width())
                 self.attention.linger_s = float(self.settings.get("linger", 2.5))
                 self.attention.animate = self._animate()
@@ -669,13 +738,13 @@ class VrThread(QThread):
         fn(buf, max(1, n))
         return buf.value.decode("utf-8", "replace")
 
-    def _keyboard(self, text: str) -> None:
+    def _keyboard(self, text: str, label: str = "search") -> None:
         import openvr
         try:
             self.ov.showKeyboardForOverlay(
                 self.panel.h, openvr.k_EGamepadTextInputModeNormal,
                 openvr.k_EGamepadTextInputLineModeSingleLine, openvr.KeyboardFlag_Modal,
-                "search", 120, text, 0)
+                label, 120, text, 0)
             self.keyboard_open = True
         except openvr.OpenVRError as exc:
             log.warning("no keyboard: %s", exc)
@@ -735,6 +804,112 @@ class VrThread(QThread):
             except Exception:  # noqa: BLE001 - haptics are a nicety
                 pass
 
+    # ---- going under (world.py) ----
+
+    def _under_settings(self) -> None:
+        on = self.settings.get("under", False) and self._animate()
+        voice = bool(self.settings.get("under_voice", True))
+        if on and self.world is None:
+            self.world = worldmod.World(self.ov, self.system, self._gl, self.hz, ringmod.Kicks(), voice,
+                                        muffle=bool(self.settings.get("under_muffle", True)),
+                                        key=str(self.settings.get("under_world", "north")),
+                                        space=bool(self.settings.get("under_space", True)))
+            if self.under_colors:
+                self.world.colours(*self.under_colors)
+                self.world.colors = self.world.want.copy()
+        elif not on and self.world is not None:
+            self.world.destroy()
+            self.world = None
+            self._under_off()
+        if self.world is not None:
+            self.world.choose(str(self.settings.get("under_world", "north")))
+            self.world.whoosh.level = str(self.settings.get("under_sound", "full"))
+            self.world.whoosh.volume = self.volume
+            self.world.sound.keep_voice = voice
+            self.world.sound.on = bool(self.settings.get("under_muffle", True))
+            self.world.hear(bool(self.settings.get("under_space", True)))
+
+    def _under_off(self) -> None:
+        self.under_key, self.under_shown = "", False
+        if self.under_on:
+            self.under_on = False
+            self.bridge.under.emit(False)
+
+    def _grip(self, side: str) -> under.Grip | None:
+        """how a hand holds on: the two fingers that hold things, and both
+        face buttons. (the index finger rests on the trigger, the thumb
+        anywhere, and the little finger is the one steamvr guesses at.)"""
+        if self.input is None:
+            return None
+        import openvr
+        press = False
+        try:
+            both = [self.input.getDigitalActionData(self.act[f"{b}_{side}"],
+                                                    openvr.k_ulInvalidInputValueHandle)
+                    for b in ("a", "b")]
+            press = all(d.bActive and d.bState for d in both)
+            if press:
+                self._once("the face buttons arrive")
+        except openvr.OpenVRError:
+            pass
+        try:
+            s = self.input.getSkeletalSummaryData(self.act[f"hand_{side}"],
+                                                  openvr.VRSummaryType_FromDevice)
+        except openvr.OpenVRError:
+            return under.Grip(1.0, 1.0, True) if press else None
+        held = float(s.flFingerCurl[2]), float(s.flFingerCurl[3])
+        return under.Grip(min(held), max(held), press)
+
+    def _under_tick(self, now: float) -> None:
+        w = self.world
+        if w is None:
+            return
+        was, held = w.pull.inside, w.pull.held
+        w.tick(now, self._hmd(), {s: self._controller(s) for s in SIDES},
+               {s: self._grip(s) for s in SIDES}, self.beat, self.playing, self._buzz)
+        inside = w.pull.inside
+        if w.stage.report:
+            self._note(f"the music in the world: {w.stage.report}")
+            w.stage.report = ""
+        if w.report:
+            self._note(w.report)
+            w.report = ""
+        if w.full:
+            w.full = False
+            self._note("steamvr has no overlays left for that world")
+            self.bridge.say.emit("that world doesn't fit any more. restart steamvr and it will")
+        if w.ready:
+            self._once(f"the world is ready, {w.px} px a wall at {self.hz:.0f} hz")
+        if w.key != self.under_key:
+            if self.under_key:
+                self._note(f"now it's {w.key}")
+            self.under_key = w.key
+        if (w.pull.to >= 0.5) != self.under_on:
+            self.under_on = not self.under_on
+            self.bridge.under.emit(self.under_on)
+        if w.pull.held != held:
+            how = ("grabbed with the " + ("buttons" if w.pull.pressed else "fingers") if w.pull.held
+                   else "all the way" if w.pull.landed else "let go")
+            self._note(f"{how} at {w.pull.x:.2f}")
+        if w.pull.missed:
+            self._note(f"a grab that didn't take: {w.pull.missed}")
+            w.pull.missed = None
+        if inside != was:
+            self._note("under" if inside else "coming up")
+        if not inside:
+            self.under_shown = False
+        if inside and not self.under_shown and w.pull.x > 0.97:
+            # tide is what you came for: the panel comes to you, and stays
+            self.under_shown = True
+            self.under_panel = not self.panel_open
+            self._open("under", now)
+        elif self.under_panel and not inside and w.pull.x < 0.8:
+            # it goes as the world does. one you opened yourself stays
+            self.under_panel = False
+            self._close("came up")
+        if inside:
+            self.last_touch = now
+
     # ---- watch ----
 
     def _watch_tick(self, now: float) -> None:
@@ -787,7 +962,7 @@ class VrThread(QThread):
             p.reset()
         self.touch.reset()
         self.panel.set_interactive(True)
-        self.panel_pose = geo.spawn_in_front(hmd)
+        self.panel_pose = geo.spawn_in_front(hmd, geo.panel_distance(self._panel_width()))
         self.panel.place(self.panel_pose)
         # the back faces the other way, so it reads right from behind
         self.back.place(self.panel_pose @ geo.turn_around())
@@ -862,7 +1037,8 @@ class VrThread(QThread):
         if hmd is None or self.panel_pose is None:
             return
         center = self.panel_pose[:3, 3]
-        gaze, _d = geo.off_center_deg(hmd, center)
+        gaze, _d = geo.off_center_deg(hmd, geo.gaze_spot(self.panel_pose, hmd, self._panel_width(),
+                                                         PANEL_PX[1] / PANEL_PX[0]))
         hands = {s: self._controller(s) for s in SIDES}
         hand_m = min((float(np.linalg.norm(c[:3, 3] - center)) for c in hands.values()
                       if c is not None), default=99.0)
@@ -959,7 +1135,15 @@ class VrThread(QThread):
             # laser only, or you're round the back
             self.touch.reset()
             touching = False
-        self.panel.set_interactive(not touching and not self.behind)
+        laser = not touching and not self.behind
+        if laser and self.world is not None and self.world.active:
+            # while you point at it steamvr won't say what your hands do, and
+            # that's how you get out of here: both of them up, and it lets go.
+            # (it used to be one only while a controller was aimed at its
+            # middle, by the controller's own axis. the laser leaves at
+            # another angle, so most of it couldn't be pointed at)
+            laser = not self.world.reaching(hands, self._hmd())
+        self.panel.set_interactive(laser)
         if touching:
             self._touch(now, local, width, height, pressing)
         elif was:
@@ -1052,7 +1236,7 @@ class VrThread(QThread):
             for key in list(self.vis):
                 if ("ripple" if key.startswith("ripple") else key) not in keep:
                     o = self.vis.pop(key)
-                    o.destroy()
+                    o.put_aside()
                     self._gl.drop(o.tex)
             self.ripples.clear()
         if self.settings.get("watch_hand") != old_hand:
@@ -1064,7 +1248,8 @@ class VrThread(QThread):
         if not self.vis:
             return
         mode = self._vis_mode()
-        if mode == "off" or not self._animate():
+        # (a world is all of this and more: the little ones rest)
+        if mode == "off" or not self._animate() or (self.world is not None and self.world.active):
             for o in self.vis.values():
                 o.show(False)
             return

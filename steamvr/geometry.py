@@ -40,7 +40,10 @@ BODY_BASE = (0.005, -0.028, 0.178)
 BODY_RADIUS_M = 0.055
 
 PANEL_DISTANCE_M = 0.55
+PANEL_VIEW = 1.27          # a wider one hangs further off, so it fills as much of your view...
+PANEL_FAR_M = 0.74         # ...but stays in reach
 PANEL_DROP_DEG = 15.0
+TUNED_M = (0.42, 0.27)     # the panel Attention's angles were set on
 
 
 def turn_around() -> np.ndarray:
@@ -69,6 +72,12 @@ def facing(pos: np.ndarray, viewer: np.ndarray) -> np.ndarray:
     a = np.eye(4)
     a[:3, 0], a[:3, 1], a[:3, 2], a[:3, 3] = x, y, z, pos
     return a
+
+
+def panel_distance(width: float) -> float:
+    """at 55 cm the 52 cm panel was so near that your hands rested at it,
+    and it took that for touching: no laser (2026-12-06)."""
+    return max(PANEL_DISTANCE_M, min(PANEL_FAR_M, width * PANEL_VIEW))
 
 
 def spawn_in_front(hmd: np.ndarray, distance: float = PANEL_DISTANCE_M,
@@ -261,6 +270,22 @@ def to_local(pose: np.ndarray, point: np.ndarray) -> np.ndarray:
     return (np.linalg.inv(pose) @ np.append(np.asarray(point, float), 1.0))[:3]
 
 
+def gaze_spot(panel: np.ndarray, hmd: np.ndarray, width: float, ratio: float) -> np.ndarray:
+    """the point of the panel your gaze is measured to. it was the middle,
+    and Attention's angles were tuned on a panel TUNED_M wide; looking at
+    the far column of a wider one counted as looking away. so what it has
+    over that moves the point along with your eyes."""
+    eye = to_local(panel, hmd[:3, 3])
+    ahead = np.linalg.inv(panel)[:3, :3] @ -hmd[:3, 2]
+    if ahead[2] > -1e-3 or eye[2] <= 0.0:              # not facing it at all
+        return panel[:3, 3]
+    hit = eye - ahead * (eye[2] / ahead[2])
+    sx = max(0.0, (width - TUNED_M[0]) / 2)
+    sy = max(0.0, (width * ratio - TUNED_M[1]) / 2)
+    spot = np.array([np.clip(hit[0], -sx, sx), np.clip(hit[1], -sy, sy), 0.0, 1.0])
+    return (panel @ spot)[:3]
+
+
 class Poke:
     """a fingertip against a flat panel, as mouse events.
 
@@ -319,9 +344,9 @@ class TouchMode:
     and the panel sits close enough that resting hands kept it in touch
     mode for good (2026-10-19: "laser doesn't work anymore")."""
 
-    NEAR_M = 0.08              # a tip this close in front: touch
-    FAR_M = 0.14               # every tip this far (or off to the side): laser again
-    EDGE_M = 0.05              # how far past the panel's edge still counts
+    NEAR_M = 0.05              # a tip this close in front: touch
+    FAR_M = 0.085              # every tip this far (or off to the side): laser again
+    EDGE_M = 0.02              # how far past the panel's edge still counts
     BEHIND_M = -0.08
 
     def __init__(self) -> None:

@@ -2,7 +2,7 @@
 slug        = "steamvr"
 name        = "steamvr"
 description = "check the watch on your wrist and tide opens in vr. look away and it goes."
-version     = "0.4.0"
+version     = "0.11.3"
 api         = 1
 entry       = "plugin:SteamVr"
 # pyopenvr. on arch: the python-openvr package
@@ -48,6 +48,22 @@ choices = [["small", "small"], ["medium", "medium"], ["large", "large"]]
 default = "medium"
 
 [[setting]]
+key     = "player_side"
+label   = "player on"
+kind    = "choice"
+choices = [["hand", "by your free hand"], ["left", "left"], ["right", "right"]]
+default = "hand"
+tooltip = "which side of the panel the song and its buttons are on. by your free hand: the one without the watch, so reaching for pause doesn't put your arm over the queue."
+
+[[setting]]
+key     = "opens_on"
+label   = "opens on"
+kind    = "choice"
+choices = [["queue", "queue"], ["lyrics", "lyrics"], ["home", "home"], ["last", "where you left it"]]
+default = "queue"
+tooltip = "the page the panel starts on. if it went away less than a minute ago it comes back where it was."
+
+[[setting]]
 key     = "linger"
 label   = "goes away after"
 kind    = "choice"
@@ -79,11 +95,60 @@ default = "kick"
 tooltip = "the panel's edge glows with the music, in the cover's colours. same flash limit as the visualizer. needs motion on."
 
 [[setting]]
+key     = "under"
+label   = "go under"
+kind    = "bool"
+default = true
+tooltip = "open both hands down low, grab, and pull up over your head, and a world made of the music comes over you. reach up, grab and pull down to come back. outside games, holding both face buttons on each controller grabs too. the game keeps running behind it. needs motion on."
+
+[[setting]]
+key     = "under_world"
+label   = "world"
+kind    = "choice"
+choices = [["north", "north"], ["totality", "totality"], ["horizon", "event horizon"], ["concrete", "concrete"], ["pool", "pool rooms"], ["deep", "the deep"]]
+default = "north"
+tooltip = "where you go under to. the go under button on the panel has pictures of them. you can change it while you're there."
+
+[[setting]]
+key     = "under_now"
+label   = "go under now"
+kind    = "action"
+tooltip = "the same without the pull, and back out again."
+
+[[setting]]
+key     = "under_sound"
+label   = "the wave's sound"
+kind    = "choice"
+choices = [["off", "off"], ["soft", "soft"], ["full", "full"]]
+default = "full"
+tooltip = "a whoosh that follows your hands as you go under and come back. as loud as tide is. linux only for now."
+
+[[setting]]
+key     = "under_muffle"
+label   = "muffle other sound"
+kind    = "bool"
+default = true
+tooltip = "while you're under, everything but tide sounds like it's above the water. linux only for now."
+
+[[setting]]
+key     = "under_space"
+label   = "music in the world"
+kind    = "bool"
+default = true
+tooltip = "while you're under, the song comes from places in the world and stays there when you turn your head. for headphones and the headset's own speakers. linux only for now."
+
+[[setting]]
+key     = "under_voice"
+label   = "keep voice chat clear"
+kind    = "bool"
+default = true
+
+[[setting]]
 key     = "lyrics"
 label   = "lyrics"
 kind    = "bool"
 default = true
-tooltip = "the line before, the one being sung and the next one, under the title."
+tooltip = "timed lyrics, on a page of their own. press a line to play from there."
 
 [[setting]]
 key     = "haptics"

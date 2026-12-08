@@ -8,17 +8,19 @@ which does everything that talks to steamvr.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QOffscreenSurface, QSurfaceFormat
 
 from . import ring as ringmod
 from . import visual
-from .panel import (PANEL_PX, Forwarder, VrPanel, back_face, chip_face, chip_title, toast_face,
-                    watch_face)
-from .vr import VrBridge, VrThread
+from .faces import back_face, chip_face, chip_title, toast_face, watch_face
+from .panel import VrPanel
+from .pointer import Forwarder
+from .vr import PANEL_PX, PANEL_RADIUS, VrBridge, VrThread
 
 TOAST_SETTLE_MS = 1000   # a song has to stay this long to get a toast
-FRAME_MS = 33          # at most ~30 redraws a second while open
+FRAME_MS = 16          # at most ~60 redraws a second, and only when something changed
+MOVING_MS = 10         # while a list follows your hand or something slides
 TICK_MS = 500          # times and the watch ring move this often
 
 
@@ -27,6 +29,7 @@ class SteamVr:
         self.ctx = ctx
         self.panel_open = False
         self.watch_up = False
+        self._volume = None                  # tide's, as the vr thread last heard it
         self._connected = False
         self._last_vis = "floor"          # what the panel's ring button turns back on
         self._eyes = None                 # steamvr's lens outlines, once connected
@@ -39,19 +42,21 @@ class SteamVr:
         # right after stop(), while qt is still whole
         self.panel = ctx.adopt(VrPanel(ctx))
         self.panel.show()          # WA_DontShowOnScreen keeps it off the desktop
-        self.fwd = Forwarder(self.panel, on_change=self._dirty)
+        self.fwd = Forwarder(self.panel)
 
         self.bridge = ctx.adopt(VrBridge())
         self.bridge.status.connect(self._status)
         self.bridge.panel_mouse.connect(self._mouse)
         self.bridge.panel_opened.connect(self._opened)
+        self.bridge.under.connect(self.panel.set_under)
+        self.bridge.say.connect(self.panel.note)
         self.bridge.panel_closed.connect(self._closed)
         self.bridge.watch_visible.connect(self._watch_visible)
         self.bridge.lens.connect(self._lens)
         self.bridge.panel_scroll.connect(self.fwd.scroll)
-        self.bridge.keyboard_text.connect(self.panel.search.typing)
-        self.bridge.keyboard_done.connect(self.panel.search.submit)
-        self.bridge.keyboard_closed.connect(lambda: self.panel.search.typing(self.panel.search.query))
+        self.bridge.keyboard_text.connect(self.panel.keyboard_text)
+        self.bridge.keyboard_done.connect(self.panel.keyboard_done)
+        self.bridge.keyboard_closed.connect(self.panel.keyboard_closed)
 
         # qt wants offscreen surfaces made on the gui thread; the vr thread
         # makes its opengl context over this one
@@ -61,6 +66,7 @@ class SteamVr:
 
         self._redraw = ctx.adopt(QTimer())
         self._redraw.setSingleShot(True)
+        self._redraw.setTimerType(Qt.PreciseTimer)
         self._redraw.setInterval(FRAME_MS)
         self._redraw.timeout.connect(self._send_panel)
         self._downloading = False
@@ -92,16 +98,18 @@ class SteamVr:
         pb.speed_changed.connect(lambda _r: self._refresh())
         pb.position_changed.connect(self._position)
         q.modes_changed.connect(self._refresh)
-        q.changed.connect(self._refresh)
-        ctx.lyrics.changed.connect(lambda _s: self._refresh())
+        q.changed.connect(self.panel.queue_changed)
+        if self.panel.able.fx:
+            ctx.fx.changed.connect(self._refresh)
+        ctx.lyrics.changed.connect(lambda _s: self.panel.lyrics_changed())
         ctx.beats.pulse.connect(self._pulse)
         ctx.theme.changed.connect(self._restyle)
         ctx.settings_changed.connect(lambda _keys: self._apply_settings())
         self.panel.changed.connect(self._dirty)
         self.panel.close_requested.connect(lambda: self.thread.post("close", "x"))
         self.panel.setting_changed.connect(self._set)
-        self.panel.now.ring.clicked.connect(self._toggle_ring)
-        self.panel.search.wants_keyboard.connect(lambda text: self.thread.post("keyboard", text))
+        self.panel.deck.ring.clicked.connect(self._toggle_ring)
+        self.panel.wants_keyboard.connect(lambda text, label: self.thread.post("keyboard", text, label))
         self.panel.search.mic_down.connect(self._mic_down)
         self.panel.search.mic_up.connect(self._mic_up)
 
@@ -154,6 +162,12 @@ class SteamVr:
             "touch": s["touch"],
             "panel_glow": s["panel_glow"],
             "toast": s["toast"],
+            "under": s["under"],
+            "under_world": s["under_world"],
+            "under_sound": s["under_sound"],
+            "under_muffle": s["under_muffle"],
+            "under_voice": s["under_voice"],
+            "under_space": s["under_space"],
         }
 
     def _apply_settings(self) -> None:
@@ -175,16 +189,28 @@ class SteamVr:
         else:
             self.ctx.lyrics.unsubscribe()
         self.panel.ring_on = s["visualizer"] != "off"
-        self.panel.lyrics_on = s["lyrics"]
+        self.panel.set_side(self._side())
+        self.panel.deck.show_under(bool(s["under"]) and not self.ctx.motion.off())
         self.panel.set_animate(self._springy(), self._durations())
+        if self.panel.lyrics_on != s["lyrics"]:
+            self.panel.lyrics_on = s["lyrics"]
+            self.panel.lyrics_changed()
         self.panel.refresh()
+
+    def _side(self) -> str:
+        """which side the player goes: the hand without the watch is the one
+        you poke with, and it's by that hand unless you picked a side."""
+        side = self.ctx.settings["player_side"]
+        if side == "hand":
+            return "right" if self.ctx.settings["watch_hand"] == "left" else "left"
+        return side
 
     def _sync_beats(self) -> None:
         """tide's beat analysis (live capture, a beat map per song) runs
         for us only while steamvr is up and the visualizer or the panel
         glow shows it. it used to run whenever the plugin was on."""
         s = self.ctx.settings
-        if self._connected and (s["visualizer"] != "off" or s["panel_glow"] != "off"):
+        if self._connected and (s["visualizer"] != "off" or s["panel_glow"] != "off" or s["under"]):
             self.ctx.beats.subscribe()
         else:
             self.ctx.beats.unsubscribe()
@@ -205,6 +231,9 @@ class SteamVr:
     def on_action(self, key: str) -> None:
         """an action setting's button (desktop plugins tab or the vr
         settings page)."""
+        if key == "under_now":
+            self.thread.post("under")
+            return
         if key != "voice_model" or self._downloading:
             return
         ok, _why = self.ctx.speech.available()
@@ -221,7 +250,7 @@ class SteamVr:
             self._downloading = False
             self._download_tick.stop()
             self.ctx.set_status("voice model ready")
-            self.panel.search.say("voice is ready: hold the mic and talk")
+            self.panel.search.tell("voice is ready: hold the mic and talk")
 
         def failed(exc) -> None:
             self._downloading = False
@@ -234,20 +263,20 @@ class SteamVr:
     def _show_download(self) -> None:
         done, total = self._download_progress
         pct = int(100 * done / total) if total else 0
-        self.ctx.set_status(f"getting the voice model · {pct}%")
-        self.panel.search.say(f"getting the voice model · {pct}%")
+        self.ctx.set_status(f"getting the voice model, {pct}%")
+        self.panel.search.tell("getting the voice model, {}%", pct)
 
     # ---- voice search: hold the mic, talk, let go ----
 
     def _mic_down(self) -> None:
         ok, why = self.ctx.speech.available()
         if not ok:
-            self.panel.search.say(why + ": settings → get the voice model "
-                                  f"({self.ctx.speech.model_size_mb()} mb)")
+            self.panel.note(self.panel.look.say(why), None if "model" not in why else (
+                "get it", lambda: self.on_action("voice_model")))
             return
         self.ctx.playback.duck(0.3)
         self.ctx.speech.listen()
-        self.panel.search.say("listening")
+        self.panel.search.tell("listening")
         self._listen_tick.start()
 
     def _mic_up(self) -> None:
@@ -255,19 +284,20 @@ class SteamVr:
         if not self.ctx.speech.listening():
             return
         self.ctx.playback.unduck()
-        self.panel.search.say("…")
+        self.panel.search.tell("working out what you said")
 
         def heard(text: str) -> None:
             text = _strip_command(text)
             if text:
                 self.panel.search.submit(text)
             else:
-                self.panel.search.say("didn't catch that. hold the mic while you talk")
+                self.panel.search.tell("didn't catch that. hold it while you talk")
 
-        self.ctx.speech.finish(heard, lambda exc: self.panel.search.say(f"voice failed: {exc}"[:110]))
+        self.ctx.speech.finish(heard, lambda exc: self.panel.search.tell("voice failed: {}",
+                                                                         str(exc)[:90]))
 
     def _listening(self) -> None:
-        self.panel.search.say(f"listening · {self.ctx.speech.seconds():.1f} s")
+        self.panel.search.tell("listening, {} s", f"{self.ctx.speech.seconds():.1f}")
 
     def _toggle_ring(self) -> None:
         """the ring button on the now playing page: the visualizer off, or
@@ -286,16 +316,15 @@ class SteamVr:
 
     def _mouse(self, kind: str, x: float, y: float) -> None:
         self.fwd.handle(kind, x, y)
-        self._dirty()
 
     def _opened(self, how: str) -> None:
         self.panel_open = True
-        self.panel.show_tab("now")
-        self.panel.refresh()
+        self.panel.came_up(self.ctx.settings["opens_on"])
         self._send_panel()
 
     def _closed(self, why: str) -> None:
         self.panel_open = False
+        self.panel.went_away()
 
     def _watch_visible(self, on: bool) -> None:
         self.watch_up = on
@@ -307,6 +336,11 @@ class SteamVr:
         visualizer's textures go (again) to this session."""
         self._eyes = eyes
         self._draw_vis()
+        self._send_colors()
+
+    def _send_colors(self) -> None:
+        """the cover's colours for the world (world.py)."""
+        self.thread.post("under_colors", self._ring_colors or (self._accent(), self._accent(0.75)))
 
     def _draw_vis(self) -> None:
         """the visualizer's textures for the current mode, drawn off the
@@ -341,7 +375,7 @@ class SteamVr:
             return
         a, b = self._ring_colors or (self._accent(), self._accent(0.75))
         style = self.ctx.theme.aesthetic()
-        radius = 26 if style == "modern" else 0
+        radius = PANEL_RADIUS if style == "modern" else 0
         self.ctx.jobs.run(lambda: ringmod.panel_glow(PANEL_PX, radius, (a, b), style),
                           on_done=lambda result: self.thread.post("glow_frame", *result))
 
@@ -361,6 +395,7 @@ class SteamVr:
         if not url:
             self._ring_colors = None
             self._cover = None
+            self._send_colors()
             self._draw_vis()
             self._draw_glow()
             return
@@ -373,6 +408,7 @@ class SteamVr:
         colors = ringmod.cover_colors(img)
         if colors != self._ring_colors:
             self._ring_colors = colors
+            self._send_colors()
             self._draw_vis()
             self._draw_glow()
         else:
@@ -406,9 +442,13 @@ class SteamVr:
         self.thread.post("pulse", level)
 
     def _position(self, _seconds: float) -> None:
+        volume = self.ctx.playback.volume()
+        if volume != self._volume:                 # the wave is as loud as the music
+            self._volume = volume
+            self.thread.post("volume", volume)
         # lyric lines turn over on position ticks, not just on the timer
-        if self.panel_open and self.panel.progress():
-            self._dirty()
+        if self.panel_open:
+            self.panel.progress()
 
     def _accent(self, shade: float = 1.0) -> tuple[float, float, float]:
         c = QColor(self.ctx.theme.token("accent", "#ffd400"))
@@ -434,15 +474,18 @@ class SteamVr:
 
     def _dirty(self) -> None:
         if self.panel_open and not self._redraw.isActive():
-            self._redraw.start(FRAME_MS)
+            self._redraw.start(MOVING_MS if self.fwd.moving() else FRAME_MS)
 
     def _send_panel(self) -> None:
         if self.panel_open:
             self.thread.post("panel_frame", self.panel.frame())
-            # something still moving (a page sliding, a ripple, a fade):
-            # keep frames coming at ~60 a second until it settles
-            if self.panel.animating() and not self._redraw.isActive():
-                self._redraw.start(16)
+            # something still moving (a page sliding, a list gliding, a
+            # fade): keep frames coming until it settles
+            if self.panel.animating():
+                self._redraw.start(FRAME_MS if self.panel.easy() and not self.fwd.moving()
+                                   else MOVING_MS)
+            elif not self.panel.dirty():
+                self._redraw.stop()
 
     def _send_watch(self) -> None:
         dur = self.ctx.playback.duration()
@@ -452,7 +495,6 @@ class SteamVr:
     def _on_tick(self) -> None:
         if self.panel_open:
             self.panel.progress()
-            self._dirty()
         if self.watch_up:
             self._send_watch()
 
