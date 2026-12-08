@@ -12,7 +12,8 @@ karaoke mode and the word-by-word sweep in the lyrics tab come with it too.
 category = "lyrics"
 min_tide = "3.0.0"
 added    = "2026-10-22"
-listed   = true
+# out of the store with tide 4: word timing comes with the lyrics now
+listed   = false
 vendor   = []
 icon     = "icon.svg"
 

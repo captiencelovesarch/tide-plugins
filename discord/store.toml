@@ -10,7 +10,8 @@ you make your own discord app for it (thirty seconds at the developer portal), s
 category = "tools"
 min_tide = "3.0.0"
 added    = "2026-10-21"
-listed   = true
+# out of the store with tide 4: discord presence is part of tide now
+listed   = false
 vendor   = ["pypresence"]
 icon     = "icon.svg"
 
