@@ -1,69 +1,20 @@
 {
   "format": 1,
-  "generated": "2026-11-18T04:05:42Z",
+  "generated": "2026-12-08T02:17:32Z",
   "plugins": [
-    {
-      "slug": "discord",
-      "name": "discord presence",
-      "blurb": "what you're listening to, on your discord profile.",
-      "about": "the song, the artist and a progress bar on your profile, linked to the track on youtube music. turn on the live lyric and the line being sung shows instead of the album, with swear words starred unless you switch that off.\n\nyou make your own discord app for it (thirty seconds at the developer portal), so the name and picture people see are yours. the tray menu has a \"hide from discord\" switch for when you'd rather not.",
-      "version": "1.2.0",
-      "api": 1,
-      "size": 29835,
-      "sha256": "398bda10f4ec799d17e4ea3cee7777b0abe67f88a231dcd35530bb84875d66f7",
-      "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/discord-1.2.0/discord.zip",
-      "uses": [
-        "playback",
-        "lyrics",
-        "network"
-      ],
-      "needs": [
-        {
-          "what": "the discord app (or vesktop), open",
-          "how": "the browser version can't show a presence"
-        }
-      ],
-      "author": "captience",
-      "official": true,
-      "category": "tools",
-      "repo": "https://github.com/captiencelovesarch/tide-plugins/tree/main/discord",
-      "added": "2026-10-21",
-      "vendors": [
-        "pypresence"
-      ],
-      "min_tide": "3.0.0",
-      "icon": {
-        "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/discord-1.2.0/discord-icon.svg",
-        "sha256": "c82e0dc4686f20e135c0eea9f53c5a4738e8357b9a7a8eb05b59f387f6203757"
-      },
-      "banner": {
-        "grid": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/discord-1.2.0/discord-grid.webp",
-          "sha256": "0390a813829268883c8976153911acc9570e740c35440995d2df5a9a7b2a131d"
-        },
-        "full": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/discord-1.2.0/discord-full.webp",
-          "sha256": "653181859ef1d4035a6632cb9fca405703708c9e376c86613791e3968771fc77"
-        },
-        "motion": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/discord-1.2.0/discord-motion.webp",
-          "sha256": "a9d3503513e29d6cbbd8cb852c9d6e9c30a01993589a4deb6e25961944faed25"
-        }
-      },
-      "previews": []
-    },
     {
       "slug": "extra-sources",
       "name": "extra sources",
-      "blurb": "search soundcloud, bandcamp and mixcloud from tide. no sign-in.",
-      "about": "three more places to find music, next to youtube music. search them on their own or all at once (federated search in the source panel), and their songs go in the same queue as everything else.\n\nno accounts: it's the public catalogue of each. soundcloud and bandcamp come switched on, mixcloud's dj mixes and radio shows are a switch away in the source panel.",
-      "version": "1.0.0",
+      "blurb": "soundcloud, bandcamp, mixcloud, your own subsonic or navidrome server, and spotify, next to youtube music.",
+      "about": "more places to find music, next to youtube music. search them on their own or all at once (federated search in the source panel), and their songs go in the same queue as everything else.\n\nsoundcloud, bandcamp and mixcloud need no account: it's the public catalogue of each. soundcloud and bandcamp come switched on, mixcloud's dj mixes and radio shows are a switch away.\n\nyour own server: switch subsonic on in the source panel, give it the address and your login, and your library is in tide. works with navidrome, subsonic, airsonic and the like.\n\nspotify: sign in from the source panel for search and your library. playback has been silent since spotify's february 2026 change broke librespot. if librespot fixes it, it plays again. playing needs premium and the librespot program.\n\nhad subsonic or spotify set up in tide 3? they live here now, and your server and sign-in carry over.",
+      "version": "2.0.0",
       "api": 1,
-      "size": 7180,
-      "sha256": "3f64f4903534d571b77d676abd28926c90da8601afe2db39d18e7603851a2875",
-      "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-1.0.0/extra-sources.zip",
+      "size": 46727,
+      "sha256": "05fd0da3cde93a6a9f8d1c5722da01c7500e895c6610c59a89f5e3c5055293ee",
+      "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-2.0.0/extra-sources.zip",
       "uses": [
-        "network"
+        "network",
+        "playback"
       ],
       "needs": [],
       "author": "captience",
@@ -72,22 +23,22 @@
       "repo": "https://github.com/captiencelovesarch/tide-plugins/tree/main/extra-sources",
       "added": "2026-10-22",
       "vendors": [],
-      "min_tide": "3.0.0",
+      "min_tide": "4.0.0",
       "icon": {
-        "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-1.0.0/extra-sources-icon.svg",
+        "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-2.0.0/extra-sources-icon.svg",
         "sha256": "469077f57030d6be78485acb285f486590a8d43b28da48393278a6bcf2be7e05"
       },
       "banner": {
         "grid": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-1.0.0/extra-sources-grid.webp",
+          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-2.0.0/extra-sources-grid.webp",
           "sha256": "e8fdb9d58e7665bf9233cc48062df1cf8afc7a023ff1cd7491b0aa0706fe6982"
         },
         "full": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-1.0.0/extra-sources-full.webp",
+          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-2.0.0/extra-sources-full.webp",
           "sha256": "4f143d00ddbd717e3005ba1c2e995e732fe40c0f2d7a83acd279e522649c1076"
         },
         "motion": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-1.0.0/extra-sources-motion.webp",
+          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/extra-sources-2.0.0/extra-sources-motion.webp",
           "sha256": "72d947aa9098fe662b29a355c08b28c0b882dc5efbf13d108c0c17e6dc12f51b"
         }
       },
@@ -273,55 +224,6 @@
       "previews": []
     },
     {
-      "slug": "lyric-timing",
-      "name": "precise lyric timing",
-      "blurb": "listens to the song and puts every word where it's sung.",
-      "about": "a small speech model (wav2vec2, about 95 mb, downloaded from this page) listens to the song on your computer and moves each word to where it's sung. lyrics whose timing belongs to a different cut of the song get pulled back onto the audio.\n\nthe model is english-trained and hears the singer through the band, so with a loud mix or another language the lyrics keep their own timing. nothing leaves your computer.\n\nkaraoke mode and the word-by-word sweep in the lyrics tab come with it too.",
-      "version": "1.0.0",
-      "api": 1,
-      "size": 10958,
-      "sha256": "3eefee8a2c1acb571898de860038bb28b05cfd19ecba91fd75e08cff601151a0",
-      "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/lyric-timing-1.0.0/lyric-timing.zip",
-      "uses": [
-        "lyrics",
-        "network",
-        "files"
-      ],
-      "needs": [
-        {
-          "what": "python-onnxruntime-cpu",
-          "check": "module:onnxruntime",
-          "how": "sudo pacman -S python-onnxruntime-cpu"
-        }
-      ],
-      "author": "captience",
-      "official": true,
-      "category": "lyrics",
-      "repo": "https://github.com/captiencelovesarch/tide-plugins/tree/main/lyric-timing",
-      "added": "2026-10-22",
-      "vendors": [],
-      "min_tide": "3.0.0",
-      "icon": {
-        "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/lyric-timing-1.0.0/lyric-timing-icon.svg",
-        "sha256": "c2b936f4883c6e1c8bd13809fdebc06abadf8c65abbe99fcbfb90ff017ee324e"
-      },
-      "banner": {
-        "grid": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/lyric-timing-1.0.0/lyric-timing-grid.webp",
-          "sha256": "fcd47454d1f005f083b18f6106348fdee00859fa78079ca56538d7261b0de1fe"
-        },
-        "full": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/lyric-timing-1.0.0/lyric-timing-full.webp",
-          "sha256": "6849e5812a240d9be1f155331f98ebf0e2671f075815462ae8394a909da22553"
-        },
-        "motion": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/lyric-timing-1.0.0/lyric-timing-motion.webp",
-          "sha256": "bd58a32054650d5c4b7b2a4cbee960be010d0808d9d3bb83be7fb2e71d8acb09"
-        }
-      },
-      "previews": []
-    },
-    {
       "slug": "powertools",
       "name": "tide powertools",
       "blurb": "the theme, glyph and keymap editors, for when you want to change everything.",
@@ -367,12 +269,12 @@
       "slug": "steamvr",
       "name": "steamvr",
       "blurb": "check the watch on your wrist and tide opens in vr. look away and it goes.",
-      "about": "a watch on your wrist. turn it toward you and tide's panel opens in front of you: the song, the lyrics, the queue, search and your library. press it with your controller tip or point the laser at it. look away and it goes after a couple of seconds.\n\nvoice search runs on this computer (the whisper model, about 77 mb, is a button in the settings). the music can show in the headset too: rings across the floor on each kick, the cover low in a corner of your view, a glow along the bottom, or just the watch. never more than three flashes a second.",
-      "version": "0.4.0",
+      "about": "a watch on your wrist. turn it toward you and tide's panel opens in front of you: the song and its buttons on one side, and beside it the queue, the lyrics, home, search, your library or the sound. press it with your controller tip or point the laser at it. look away and it goes after a couple of seconds.\n\njump around the queue, drag songs about in it, press a lyric to play from there, put a song in a playlist, go to its artist or album, change the speed, switch on an effect or the sleep timer. in a modern theme the lyrics light up word by word as they are sung, like on your desktop. on tide 3 the queue is only the next song, and live lyrics, home, effects, the sleep timer and playlists aren't there.\n\ngo under: open both hands down low, grab, and pull up over your head. a world made of the song takes over, each in its own way, and everything but the music goes muffled. the music itself moves in there with you: the voice comes from the sun, the aurora or the biggest jellyfish, the rest from round you, and it all stays where it is when you turn your head. every world has its own echo. there are six: a frozen lake under an aurora, a black sea with the sun just covered, a glass ledge in front of a black hole, a concrete hall lit only by the beat, tiled rooms knee-deep in water, and a sea floor at night with jellyfish that swim on the beat. the game keeps running where you left it. reach up, grab and pull down to come back.\n\nvoice search runs on this computer (the whisper model, about 77 mb, is a button in the settings). the music can show in the headset too: rings across the floor on each kick, the cover low in a corner of your view, a glow along the bottom, or just the watch. never more than three flashes a second.",
+      "version": "0.11.3",
       "api": 1,
-      "size": 683989,
-      "sha256": "60a20af71e018ed8d5067da2bb872b290c4b45ea2a3c39db801fbfcafcbe8bd9",
-      "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.4.0/steamvr.zip",
+      "size": 1267600,
+      "sha256": "767d31aeb7273a253a6305c7f03d6e4866db0aa872671152be634814ea54a561",
+      "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.11.3/steamvr.zip",
       "uses": [
         "playback",
         "queue",
@@ -397,20 +299,20 @@
       ],
       "min_tide": "3.0.0",
       "icon": {
-        "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.4.0/steamvr-icon.svg",
+        "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.11.3/steamvr-icon.svg",
         "sha256": "34ae3c54b9ad77f9c12e9b3d5491b79d3ec1470dac8c40bb1284ddaba118278b"
       },
       "banner": {
         "grid": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.4.0/steamvr-grid.webp",
+          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.11.3/steamvr-grid.webp",
           "sha256": "5b08733a5d7ad9f6b42ee9d398ae9bbb32e18fff7fc94f80e6650e2370a6bf7c"
         },
         "full": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.4.0/steamvr-full.webp",
+          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.11.3/steamvr-full.webp",
           "sha256": "db714a0ff10d30a01be922d2d180d6d8fc3afd84a34563eeb5f1213711c61417"
         },
         "motion": {
-          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.4.0/steamvr-motion.webp",
+          "url": "https://github.com/captiencelovesarch/tide-plugins/releases/download/steamvr-0.11.3/steamvr-motion.webp",
           "sha256": "d77945eddeba81bad3a36be7468044a451cd9d7bbed43c85aa5160b771e16383"
         }
       },
