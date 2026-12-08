@@ -278,15 +278,13 @@ class ForwarderTests(unittest.TestCase):
         from PySide6.QtWidgets import (QApplication, QPushButton, QScrollArea, QVBoxLayout,
                                        QWidget)
         self.app = QApplication.instance() or QApplication([])
-        spec = importlib.util.spec_from_file_location(
-            "tide_plugins_test_steamvr.panel", PLUGINS_DIR / "steamvr" / "panel.py",
-            submodule_search_locations=None)
-        # panel.py imports its siblings relatively: load it as part of a package
+        # its modules import each other relatively: load them as a package
         import types
         pkg = types.ModuleType("tide_plugins_test_steamvr")
         pkg.__path__ = [str(PLUGINS_DIR / "steamvr")]
         sys.modules["tide_plugins_test_steamvr"] = pkg
-        self.panel = importlib.import_module("tide_plugins_test_steamvr.panel")
+        self.panel = importlib.import_module("tide_plugins_test_steamvr.pointer")
+        self.deck = importlib.import_module("tide_plugins_test_steamvr.deck")
         self.root = QWidget()
         self.root.setAttribute(Qt.WA_DontShowOnScreen, True)
         self.root.resize(400, 300)
@@ -356,7 +354,7 @@ class ForwarderTests(unittest.TestCase):
         fwd.handle("up", 100, 32)
         self.assertEqual(self.clicks, ["new"])
 
-    def test_a_cover_for_a_deleted_row_is_dropped(self):
+    def test_a_cover_for_a_deleted_widget_is_dropped(self):
         from PySide6.QtGui import QImage
         import shiboken6
 
@@ -368,7 +366,7 @@ class ForwarderTests(unittest.TestCase):
                 def art(cls, url, cb):
                     cls.waiting.append(cb)
 
-        cover = self.panel._Cover(Ctx, 60)
+        cover = self.deck.Cover(None, Ctx)
         cover.load("https://example.invalid/a.jpg")
         shiboken6.delete(cover)
         img = QImage(8, 8, QImage.Format_RGBA8888)
@@ -431,20 +429,12 @@ class PluginLifecycleTests(unittest.TestCase):
             app.processEvents()
         self.assertEqual(host.record("steamvr").detail, "waiting for steamvr")
         img = plugin.panel.frame()
-        self.assertEqual((img.width(), img.height()), (1000, 640))
-        for tab in ("search", "library", "settings", "now"):
+        self.assertEqual((img.width(), img.height()), (1280, 800))
+        for tab in ("search", "library", "sound", "lyrics", "queue"):
             plugin.panel.show_tab(tab)
             app.processEvents()
-        # the visualizer's five choices fit their column, none squeezed
-        plugin.panel.show_tab("settings")
-        app.processEvents()
-        seg = plugin.panel.settings_page.rows["visualizer"][1]
-        for _v, b in seg.buttons:
-            self.assertGreaterEqual(b.width(), b.sizeHint().width() - 1, b.text())
-            right = b.mapTo(plugin.panel, b.rect().topRight()).x()
-            self.assertLess(right, plugin.panel.width() - 34)
-        plugin.panel.show_tab("now")
-        mod = sys.modules[type(plugin).__module__.rsplit(".", 1)[0] + ".panel"]
+            plugin.panel.frame()
+        mod = sys.modules[type(plugin).__module__.rsplit(".", 1)[0] + ".faces"]
         face = mod.chip_face(plugin.ctx, None)
         self.assertEqual((face.width(), face.height()), (256, 256))
         title = mod.chip_title(plugin.ctx, "a song", "someone", "right")
@@ -454,7 +444,7 @@ class PluginLifecycleTests(unittest.TestCase):
         if plugin.ctx.theme.aesthetic() == "modern":
             # rounded corners are see-through, not black (2026-10-19)
             self.assertEqual(img.pixelColor(0, 0).alpha(), 0)
-        self.assertEqual(img.pixelColor(500, 320).alpha(), 255)
+        self.assertEqual(img.pixelColor(640, 400).alpha(), 255)
         host.set_enabled("steamvr", False)
         # stopped, and every qt object it adopted is gone right away (not
         # left for python's exit, where deleting them crashed)
@@ -557,9 +547,18 @@ class TouchModeTests(unittest.TestCase):
 
     def test_a_tip_at_the_panel_switches_to_touch_and_back(self):
         mode = geo.TouchMode()
-        self.assertTrue(mode.update([np.array([0.0, 0.0, 0.05])], self.W, self.H, False))
-        self.assertTrue(mode.update([np.array([0.0, 0.0, 0.12])], self.W, self.H, False))
-        self.assertFalse(mode.update([np.array([0.0, 0.0, 0.2])], self.W, self.H, False))
+        self.assertTrue(mode.update([np.array([0.0, 0.0, 0.04])], self.W, self.H, False))
+        self.assertTrue(mode.update([np.array([0.0, 0.0, 0.07])], self.W, self.H, False))
+        self.assertFalse(mode.update([np.array([0.0, 0.0, 0.1])], self.W, self.H, False))
+
+    def test_hands_resting_near_a_big_panel_keep_the_laser(self):
+        # 2026-12-06: "i have to physically touch it for it to work"
+        mode = geo.TouchMode()
+        for z in (0.12, 0.08, 0.06, 0.09):
+            self.assertFalse(mode.update([np.array([0.1, -0.1, z])], 0.52, 0.325, False))
+        for width, least in ((0.42, 0.55), (0.52, 0.65), (0.62, 0.74)):
+            self.assertGreaterEqual(geo.panel_distance(width), least)
+            self.assertLessEqual(geo.panel_distance(width), 0.75)       # and still in reach
 
     def test_a_press_holds_touch(self):
         mode = geo.TouchMode()
@@ -846,6 +845,9 @@ class _FakeOverlay:
     def place(self, _pose):
         pass
 
+    def put_aside(self):
+        self.visible = False
+
 
 class VrThreadPanelTests(unittest.TestCase):
     """laser only, the back of the panel, its glow (2026-10-19)."""
@@ -886,6 +888,19 @@ class VrThreadPanelTests(unittest.TestCase):
         self.t.settings["touch"] = False
         self.assertTrue(all(self.approach()))
         self.assertNotIn("down", self.events)
+
+    def test_under_water_the_laser_stays_unless_you_reach_up(self):
+        """it was a target only while a controller's own axis was aimed at
+        its middle, which the laser's isn't."""
+        reaching = []
+        self.t.world = type("W", (), {"active": True, "reaching": lambda _s, *_a: bool(reaching)})()
+        self.t._hmd = lambda: at(0.0, 1.7, 0.0)
+        aside = {"right": at(0.6, 1.2, 0.3), "left": at(-0.6, 1.2, 0.3)}
+        self.t._poke(0.0, aside, 0.52)
+        self.assertTrue(self.t.panel.interactive)
+        reaching.append(1)
+        self.t._poke(0.1, aside, 0.52)
+        self.assertFalse(self.t.panel.interactive)
 
     def test_from_behind_only_the_back_shows(self):
         self.t.behind = True
@@ -1059,7 +1074,7 @@ class VrVisualizerTests(unittest.TestCase):
         destroyed = []
         self.t.vis = {k: _FakeOverlay() for k in self.visual.ripple_keys() + ["watch_glow"]}
         for k, o in self.t.vis.items():
-            o.destroy = lambda k=k: destroyed.append(k)
+            o.put_aside = lambda k=k: destroyed.append(k)
             o.tex = None
         self.t._vis_settings("floor", self.t.settings.get("watch_hand"))
         self.assertEqual(set(self.t.vis), {"watch_glow"})
@@ -1075,7 +1090,7 @@ class VrVisualizerTests(unittest.TestCase):
 
 
 class PanelLookTests(unittest.TestCase):
-    """fonts from tide's type roles, the lyric fade, the back and the glow."""
+    """fonts from tide's type roles, the back and the glow."""
 
     @classmethod
     def setUpClass(cls):
@@ -1114,13 +1129,13 @@ class PanelLookTests(unittest.TestCase):
         self.typefaces.set_roles(self.saved_roles)
 
     def test_fonts_follow_the_type_roles(self):
-        now = self.plugin.panel.now
-        self.assertEqual(now.title.font().family(), "DejaVu Serif")
-        self.assertEqual(now.title.font().pixelSize(), round(38 * 1.15))
-        self.assertEqual(now.elapsed.font().family(), "DejaVu Sans Mono")
+        look = self.plugin.panel.look
+        title = look.font(31, True, "title")
+        self.assertEqual((title.family(), title.pixelSize()), ("DejaVu Serif", round(31 * 1.15)))
+        self.assertEqual(look.font(21, False, "numbers").family(), "DejaVu Sans Mono")
         body = self.plugin.ctx.theme.fonts()["ui"]["family"]
         self.assertTrue(body)
-        self.assertEqual(now.meta.font().family(), body)
+        self.assertEqual(look.font(24).family(), body)
 
     def test_speed_changes_reach_the_panel(self):
         calls = []
@@ -1129,30 +1144,16 @@ class PanelLookTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(calls)
 
-    def test_faded_lyric_stays_in_its_place(self):
-        from PySide6.QtCore import QPoint
-        panel = self.plugin.panel
-        panel.show_tab("now")
-        lyric = panel.now.lyric_now
-        lyric.setText("WWWW the sung line WWWW")
-        lyric.set_opacity(0.5)
-        self.app.processEvents()
-        img = panel.frame()
-        top = lyric.mapTo(panel, QPoint(0, 0))
-        inside = [img.pixelColor(top.x() + x, top.y() + lyric.height() // 2)
-                  for x in range(0, 200, 2)]
-        self.assertTrue(any(c.lightness() > 60 for c in inside))
-
     def test_back_and_glow(self):
-        from tide_plugins.steamvr import panel as pm, ring
-        back = pm.back_face(self.plugin.ctx)
-        self.assertEqual((back.width(), back.height()), (1000, 640))
-        self.assertEqual(back.pixelColor(500, 600).alpha(), 255)
-        glow, ratio = ring.panel_glow((1000, 640), 26, ((1, 0.4, 0.6), (0.3, 0.9, 0.5)))
+        from tide_plugins.steamvr import faces, ring, vr
+        back = faces.back_face(self.plugin.ctx)
+        self.assertEqual((back.width(), back.height()), vr.PANEL_PX)
+        self.assertEqual(back.pixelColor(640, 760).alpha(), 255)
+        glow, ratio = ring.panel_glow(vr.PANEL_PX, vr.PANEL_RADIUS, ((1, 0.4, 0.6), (0.3, 0.9, 0.5)))
         self.assertGreater(ratio, 1.1)
         cx, cy = glow.width() // 2, glow.height() // 2
         self.assertEqual(glow.pixelColor(cx, cy).alpha(), 0)          # nothing under the panel
-        edge = int((glow.width() - 1000) / 2)
+        edge = int((glow.width() - vr.PANEL_PX[0]) / 2)
         self.assertGreater(glow.pixelColor(edge - 6, cy).alpha(), 120)  # bright at its edge
         self.assertLess(glow.pixelColor(4, cy).alpha(), 40)              # gone by the margin
 

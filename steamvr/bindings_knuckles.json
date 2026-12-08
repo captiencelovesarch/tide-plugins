@@ -1,7 +1,7 @@
 {
   "controller_type": "knuckles",
   "name": "tide",
-  "description": "hand skeletons and haptics for tide's vr panel",
+  "description": "hand skeletons, the face buttons and haptics for tide in vr",
   "bindings": {
     "/actions/tide": {
       "skeleton": [
@@ -22,6 +22,44 @@
         {
           "output": "/actions/tide/out/haptic",
           "path": "/user/hand/right/output/haptic"
+        }
+      ],
+      "sources": [
+        {
+          "path": "/user/hand/left/input/a",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/tide/in/a_left"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/b",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/tide/in/b_left"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/a",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/tide/in/a_right"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/b",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/tide/in/b_right"
+            }
+          }
         }
       ]
     }

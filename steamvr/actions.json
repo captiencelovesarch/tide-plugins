@@ -25,6 +25,26 @@
     {
       "name": "/actions/tide/out/haptic",
       "type": "vibration"
+    },
+    {
+      "name": "/actions/tide/in/a_left",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/tide/in/b_left",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/tide/in/a_right",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/tide/in/b_right",
+      "type": "boolean",
+      "requirement": "optional"
     }
   ],
   "localization": [
@@ -33,7 +53,11 @@
       "/actions/tide": "tide",
       "/actions/tide/in/hand_left": "left hand",
       "/actions/tide/in/hand_right": "right hand",
-      "/actions/tide/out/haptic": "haptics"
+      "/actions/tide/out/haptic": "haptics",
+      "/actions/tide/in/a_left": "a button, left",
+      "/actions/tide/in/b_left": "b button, left",
+      "/actions/tide/in/a_right": "a button, right",
+      "/actions/tide/in/b_right": "b button, right"
     }
   ]
 }

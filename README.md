@@ -252,13 +252,43 @@ use `adopt` for every parentless qt object you make. without it, a lambda connec
 | | |
 |---|---|
 | `changed` | signal(), songs were added, removed or moved |
-| `modes_changed` | signal(), shuffle or repeat changed |
-| `tracks()` | a list of `TrackInfo` |
+| `modes_changed` | signal(), shuffle, repeat or the queue's radio changed |
+| `tracks()` | a list of `TrackInfo`. tide 3 raises a `TypeError` here and in `current_index()`: catch it if your plugin runs there too |
 | `current_index()` | -1 when empty |
 | `play_at(index)` | |
 | `up_next()` | the next `TrackInfo`, or `None` |
 | `shuffle()`, `set_shuffle(on)` | |
 | `repeat()`, `cycle_repeat()` | `"off"`, `"all"` or `"one"`. cycling goes off → all → one, like the button |
+| `add(track)` | to the end. `ctx.music.play_next` puts one after the current song. tide 4 |
+| `remove(index)`, `move(index, to)` | what's playing keeps playing, unless it's the one you remove: then tide skips on. tide 4 |
+| `clear()` | the song playing plays to its end. tide 4 |
+| `radio()`, `set_radio(on)` | songs like these when the queue runs low. tide 4 |
+
+#### ctx.fx
+
+tide's sound page: the one-press sounds ("bass", "slowed + reverb", the ones the user saved), the effects under them and the switch over it all. tide 4.
+
+| | |
+|---|---|
+| `changed` | signal() |
+| `available()` | |
+| `on()`, `set_on(on)` | the switch over everything |
+| `sounds()` | names, tide's own first |
+| `sound()` | `(name, edited)`: the sound in force, and whether a knob has moved since. `""` when it's none of them |
+| `pick(name)` | puts it on, and switches the effects on (not for `"flat"`) |
+| `effects()` | a list of `EffectInfo`: `key`, `name`, `about`, `on`, `amount` (0..1, `None` for one that's only on or off) |
+| `set_effect(key, on)`, `set_amount(key, amount)` | |
+
+#### ctx.sleep
+
+the sleep timer. tide 4.
+
+| | |
+|---|---|
+| `available()` | |
+| `state()` | `(mode, seconds_left)`. `mode`: `"off"`, `"minutes"`, `"song"` or `"queue"` |
+| `start(mode, minutes=0)` | replaces one that's running |
+| `cancel()` | |
 
 #### ctx.music
 
@@ -274,6 +304,13 @@ search and the library, through whatever source is active (youtube music, usuall
 | `play_next(track)` | put it after the current song |
 | `play(tracks, start=0, shuffle=False)` | replace the queue |
 | `play_at(track, seconds)` | play a song and jump to `seconds` as soon as it plays, for a swap that feels like the same song carrying on |
+| `home(on_done, on_error=None)` | the source's home page as `[(title, items)]`, in tide's order. an item is a `TrackInfo` or an `ItemInfo`. tide 4 |
+| `page(item, on_done, on_error=None)` | an artist's page as `[(title, items)]`: top songs, albums, singles, similar artists. an album or playlist is one shelf of songs. tide 4 |
+| `artist_of(track, on_done, on_error=None)`, `album_of(...)` | an `ItemInfo` for `open` or `page`, or `None`. tide 4 |
+| `can_add(track)`, `playlists_for(track, on_done, on_error=None)` | can the song go in a playlist of the user's, and which ones. tide 4 |
+| `add_to_playlist(track, playlist, on_done=None, on_error=None)` | tide 4 |
+| `create_playlist(name, tracks, on_done=None, on_error=None)` | `on_done(saved)`: a playlist lives on one source, and songs from another stay out. tide 4 |
+| `can_dislike(track)`, `dislike(track)` | "not this": skipped or taken out of the queue, and the radio won't bring it back today. tide 4 |
 | `search_all(query, limit=10)` | `(source name, TrackInfo)` pairs from every source that's switched on. it blocks: call it inside `ctx.jobs.run` |
 
 only hand back `TrackInfo`s that tide gave you. they carry tide's own record of the song, which is what gets played.
@@ -297,6 +334,7 @@ nothing is fetched until a plugin subscribes. tide shares one lyrics tracker bet
 | `break_changed` | signal(`(begin, end)` in song seconds, or `None`). a break is what the lyrics tab draws three dots over: the intro, an instrumental, a long wait for the next line. newer than tide 3.2.0 |
 | `break_at(position)` | `(begin, end)` of the break at `position` seconds, or `None`. for plugins that look ahead. newer than tide 3.2.0 |
 | `sheet()` | the current `(times, lines)`, or `None` |
+| `offset()` | the user's lyrics offset in seconds. the line at `position` is the last one whose time is at most `position + offset`. tide 4 |
 | `lines_around(position)` | `(before, now, next)` at `position` seconds. all `None` without timed lyrics |
 | `add_aligner(fn)` | precise word timing. `fn(sheet, stream, should_stop, say)` gets tide's word sheet (a list of `WordLine`) and the `StreamRef` playing, and returns a better sheet or `None`. it runs off the gui thread, after the lyrics' own word timing. precise lyric timing uses it |
 | `remove_aligner()` | take it away again (tide does when you stop) |
@@ -320,7 +358,8 @@ feed it through `Envelope`, `Kicks` and `FlashLimiter` from [`tide.plugin_api`](
 | `aesthetic()` | `"brutalist"` or `"modern"` |
 | `font()` | `(family, is_mono)` of the ui font |
 | `fonts()` | the user's type roles: `ui`, `title` and `numbers`, each `{family, weight, size, spacing}` |
-| `case(text)` | text in the theme's letter case |
+| `case(text)` | text in the theme's letter case. for names and titles |
+| `phrase(text, *args)` | a label of your own, written lowercase, the way tide writes its labels (sentence case when the letter case is "as written"). names go in as arguments: `phrase("added to {}", title)`. tide 4 |
 | `icon(key, px, color="")` | one of tide's icons from the user's icon set, as a `QPixmap` |
 | `glyph(key)` | one of tide's control glyphs (`play`, `pause`, `next`, `like_on`...), from the user's glyph pack |
 
@@ -388,7 +427,7 @@ the one tide module you may import. everything else under `tide.*` can change in
 |---|---|
 | `API_VERSION` | `1` |
 | `TrackInfo` | a song: `id`, `title`, `artists`, `album`, `duration` (seconds, 0 when unknown), `source`, `link` (a web page for it, or `""`), `art_url`, and `as_dict()` |
-| `ItemInfo` | an album, playlist or artist: `kind`, `id`, `title`, `subtitle`, `art_url` |
+| `ItemInfo` | an album, playlist or artist: `kind`, `id`, `title`, `subtitle`, `art_url`, and from tide 4 `source` |
 | `FlashLimiter(per_second=3, jump=0.3)` | `update(now, level)` → the level, with no more than `per_second` flashes a second. past the limit a hit still shows, just under a flash |
 | `Envelope(release_s=0.03)` | `update(now, peak)` → the pulse at your own frame rate, up at once and a quick glide down, like tide's backdrop. feed it every frame |
 | `Kicks()` | `update(now, pulse)` → `"full"`, `"soft"` or `None`: which pulses are kicks, 3 full ones a second at most |

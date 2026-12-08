@@ -3,7 +3,11 @@
 
 blurb    = "check the watch on your wrist and tide opens in vr. look away and it goes."
 about    = """
-a watch on your wrist. turn it toward you and tide's panel opens in front of you: the song, the lyrics, the queue, search and your library. press it with your controller tip or point the laser at it. look away and it goes after a couple of seconds.
+a watch on your wrist. turn it toward you and tide's panel opens in front of you: the song and its buttons on one side, and beside it the queue, the lyrics, home, search, your library or the sound. press it with your controller tip or point the laser at it. look away and it goes after a couple of seconds.
+
+jump around the queue, drag songs about in it, press a lyric to play from there, put a song in a playlist, go to its artist or album, change the speed, switch on an effect or the sleep timer. in a modern theme the lyrics light up word by word as they are sung, like on your desktop. on tide 3 the queue is only the next song, and live lyrics, home, effects, the sleep timer and playlists aren't there.
+
+go under: open both hands down low, grab, and pull up over your head. a world made of the song takes over, each in its own way, and everything but the music goes muffled. the music itself moves in there with you: the voice comes from the sun, the aurora or the biggest jellyfish, the rest from round you, and it all stays where it is when you turn your head. every world has its own echo. there are six: a frozen lake under an aurora, a black sea with the sun just covered, a glass ledge in front of a black hole, a concrete hall lit only by the beat, tiled rooms knee-deep in water, and a sea floor at night with jellyfish that swim on the beat. the game keeps running where you left it. reach up, grab and pull down to come back.
 
 voice search runs on this computer (the whisper model, about 77 mb, is a button in the settings). the music can show in the headset too: rings across the floor on each kick, the cover low in a corner of your view, a glow along the bottom, or just the watch. never more than three flashes a second.
 """
